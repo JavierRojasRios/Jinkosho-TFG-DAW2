@@ -6,7 +6,7 @@
 
 **Fecha de elaboración:** 16 de noviembre de 2026
 
-**Equipo:** *(completar con el nombre de cada integrante y su rol: DevOps, Backend, Frontend, QA/DBA)*
+**Equipo:** Javier Rojas Ríos y Rafael Guerrero Martín
 
 ---
 
