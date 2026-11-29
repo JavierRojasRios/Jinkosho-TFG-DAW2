@@ -40,7 +40,7 @@ Jinkosho es una aplicación web para aficionados al anime y al manga (manga, man
 | HU | Historia de Usuario del Product Backlog (Sesión 6) |
 | RF / RNF | Requisito Funcional / Requisito No Funcional |
 | MVP | Producto Mínimo Viable (versión 1.0) |
-| JWT | JSON Web Token, credencial firmada que identifica la sesión del usuario |
+| Sesión | Registro guardado en el servidor (en PostgreSQL) que identifica al usuario conectado; el navegador solo guarda su identificador en una cookie |
 | SPA | Single Page Application, aplicación web de una sola página |
 | MoSCoW | Método de priorización: Must, Should, Could, Won't |
 | p95 | Percentil 95: el 95 % de las mediciones están por debajo del valor indicado |
@@ -50,7 +50,7 @@ Jinkosho es una aplicación web para aficionados al anime y al manga (manga, man
 Jinkosho es un sistema nuevo e independiente con arquitectura desacoplada:
 
 - **Frontend:** SPA en React que se ejecuta en el navegador del usuario.
-- **Backend:** API REST en Node.js con Express que intercambia JSON y autentica mediante JWT.
+- **Backend:** API REST en Node.js con Express que intercambia JSON y autentica mediante sesiones guardadas en el servidor (cookie de sesión).
 - **Persistencia:** base de datos PostgreSQL con el catálogo local y los datos de los usuarios.
 - **Fuente externa:** API de MyAnimeList. Solo la consulta el proceso de importación; los usuarios siempre leen el catálogo desde la base de datos local.
 - **Infraestructura:** todos los servicios se ejecutan en contenedores Docker orquestados con Docker Compose.
@@ -101,7 +101,7 @@ Cada requisito indica su prioridad MoSCoW, la HU de la que procede, las entradas
 | Actor | Invitado |
 | Descripción | El sistema debe autenticar al usuario con email (o nombre de usuario) y contraseña y abrir una sesión. |
 | Entradas | `identificador` (email o username), `password` |
-| Reglas de negocio | 1. Si las credenciales son correctas se emite un JWT con caducidad de 60 minutos, enviado en una cookie `HttpOnly`, `Secure` y `SameSite=Lax`. 2. Si son incorrectas se devuelve `401 Unauthorized` con un mensaje genérico ("Credenciales incorrectas") que no revela qué campo falla. 3. Tras 5 intentos fallidos en 15 minutos desde la misma IP para la misma cuenta se devuelve `429 Too Many Requests` hasta que pase ese tiempo. |
+| Reglas de negocio | 1. Si las credenciales son correctas se crea una sesión en el servidor (guardada en PostgreSQL) que caduca tras 60 minutos sin actividad, y el navegador recibe solo su identificador en una cookie `HttpOnly`, `SameSite=Lax` y `Secure` cuando se sirve por HTTPS. El identificador de sesión se regenera en cada inicio de sesión. 2. Si son incorrectas se devuelve `401 Unauthorized` con un mensaje genérico ("Credenciales incorrectas") que no revela qué campo falla. 3. Tras 5 intentos fallidos en 15 minutos desde la misma IP para la misma cuenta se devuelve `429 Too Many Requests` hasta que pase ese tiempo. |
 | Salidas | `200 OK` con los datos públicos del usuario y su rol; la interfaz muestra el menú de usuario. |
 
 #### RF-03. Cierre de sesión
@@ -113,7 +113,7 @@ Cada requisito indica su prioridad MoSCoW, la HU de la que procede, las entradas
 | Actor | Usuario registrado |
 | Descripción | El sistema debe permitir cerrar la sesión activa. |
 | Entradas | Cookie de sesión |
-| Reglas de negocio | 1. Se borra la cookie y el identificador del token (`jti`) se añade a una lista de tokens revocados hasta su caducidad. 2. Cualquier petición posterior con ese token a una ruta protegida devuelve `401 Unauthorized`. |
+| Reglas de negocio | 1. Se elimina la sesión de la base de datos y se borra la cookie. 2. Cualquier petición posterior con esa cookie a una ruta protegida devuelve `401 Unauthorized`. |
 | Salidas | `204 No Content` y redirección a la página de inicio. |
 
 #### RF-04. Configuración de géneros favoritos
@@ -290,12 +290,12 @@ Todos los RNF incluyen una métrica objetiva y la forma de comprobarla.
 |---|---|---|---|
 | RNF-01 | Rendimiento (API) | Los endpoints de catálogo y búsqueda deben responder con rapidez con un catálogo de tamaño real. | p95 < 300 ms en `GET /api/obras` (listado y búsqueda) con 20.000 obras en la base de datos y 50 usuarios concurrentes (prueba de carga con k6 o autocannon). |
 | RNF-02 | Rendimiento (cliente) | Las páginas principales deben cargar rápido también en móvil. | Lighthouse (modo móvil) en la página del catálogo: Performance ≥ 80 y LCP < 2,5 s. Paquete JavaScript inicial ≤ 250 KB comprimido (gzip). |
-| RNF-03 | Seguridad (autenticación y autorización) | Las credenciales y las sesiones deben estar protegidas y cada usuario solo puede modificar sus propios recursos. | Contraseñas con bcrypt de coste ≥ 12. JWT HS256 con caducidad ≤ 60 min en cookie `HttpOnly`, `Secure` y `SameSite=Lax`. Los tests de integración comprueban que una petición sin token a una ruta privada devuelve `401` y que modificar un recurso ajeno devuelve `403`. |
-| RNF-04 | Seguridad (aplicación) | La aplicación debe protegerse frente a las vulnerabilidades web más comunes (OWASP Top 10). | Todas las consultas pasan por el ORM o son parametrizadas (0 consultas SQL concatenadas en la revisión de código). Cabeceras de seguridad con helmet. Contenido de usuario saneado (prueba: una reseña con `<script>` no se ejecuta). `npm audit` sin vulnerabilidades altas ni críticas en el pipeline de CI. 0 secretos en el repositorio (GitHub Secret scanning activado). |
+| RNF-03 | Seguridad (autenticación y autorización) | Las credenciales y las sesiones deben estar protegidas y cada usuario solo puede modificar sus propios recursos. | Contraseñas con bcrypt de coste ≥ 12. Sesiones en el servidor (`express-session` guardadas en PostgreSQL) que caducan tras ≤ 60 min sin actividad, con cookie `HttpOnly`, `SameSite=Lax` y `Secure` en HTTPS, y regeneración del identificador al iniciar sesión. Los tests de integración comprueban que una petición sin sesión a una ruta privada devuelve `401` y que modificar un recurso ajeno devuelve `403`. |
+| RNF-04 | Seguridad (aplicación) | La aplicación debe protegerse frente a las vulnerabilidades web más comunes (OWASP Top 10). | Todas las consultas SQL son parametrizadas con el driver `pg` (0 consultas SQL concatenadas en la revisión de código). Cabeceras de seguridad con helmet. Contenido de usuario saneado (prueba: una reseña con `<script>` no se ejecuta). `npm audit` sin vulnerabilidades altas ni críticas en el pipeline de CI. 0 secretos en el repositorio (GitHub Secret scanning activado). |
 | RNF-05 | Cumplimiento RGPD | El tratamiento de datos personales debe cumplir el RGPD y la LOPDGDD. | Casilla de consentimiento desmarcada por defecto y enlazada a la política de privacidad. `DELETE /api/users/me` borra la cuenta y sus datos personales en el momento (reseñas, comentarios, valoraciones y lista incluidos). `GET /api/users/me/export` devuelve los datos del usuario en JSON (portabilidad). La base de datos se ejecuta en local (contenedor Docker en la UE) y sus datos no se ceden a terceros. Los logs con IP se conservan como máximo 30 días. |
 | RNF-06 | Usabilidad y accesibilidad | La interfaz debe ser accesible y adaptarse a cualquier tamaño de pantalla. | Cumplimiento de WCAG 2.1 nivel AA: Lighthouse Accessibility ≥ 90 y 0 errores críticos con axe DevTools en catálogo, ficha, login y lista. Contraste de texto ≥ 4,5:1. Todas las acciones se pueden hacer solo con teclado. Diseño sin scroll horizontal entre 360 px y 1920 px de ancho. |
 | RNF-07 | Despliegue e infraestructura (Docker) | El entorno completo debe levantarse de forma automática y reproducible en cualquier equipo. | `docker compose up -d --build` levanta frontend, backend y base de datos en menos de 5 minutos en un equipo limpio con Docker instalado. `GET /api/health` devuelve `200` con el estado de la base de datos. Imágenes basadas en imágenes oficiales `alpine`, compatibles con Linux x86_64 y ARM64. |
-| RNF-08 | Mantenibilidad y calidad | El código debe estar probado y revisado antes de integrarse en la rama principal. | Cobertura de líneas ≥ 70 % en el backend (Jest). GitHub Actions ejecuta lint y tests en cada Pull Request, y no se puede hacer merge si fallan. ESLint con 0 errores. Cada Pull Request lleva la aprobación del otro integrante. |
+| RNF-08 | Mantenibilidad y calidad | El código debe estar probado y revisado antes de integrarse en la rama principal. | Cobertura de líneas ≥ 70 % en el backend, medida con Vitest (la misma herramienta de tests se usa en backend y frontend). GitHub Actions ejecuta lint y tests en cada Pull Request, y no se puede hacer merge si fallan. ESLint con 0 errores. Cada Pull Request lleva la aprobación del otro integrante. |
 | RNF-09 | Disponibilidad y fiabilidad | La aplicación debe seguir funcionando aunque MAL no esté disponible, y los datos deben poder recuperarse. | 0 llamadas a MAL durante las peticiones de los usuarios (el catálogo se sirve siempre desde la base de datos local). Volcado con `pg_dump` antes de cada demo y de cada cambio de esquema. Restauración completa desde el volcado en menos de 30 minutos (ensayo documentado). |
 | RNF-10 | Compatibilidad | La aplicación debe funcionar en los navegadores más usados. | Las pruebas E2E de Playwright pasan en Chromium, Firefox y WebKit. Soporte para las dos últimas versiones de Chrome, Firefox, Edge y Safari. |
 
