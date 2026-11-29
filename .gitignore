@@ -1,0 +1,13 @@
+# Variables de entorno
+.env
+
+# Dependencias
+node_modules/
+vendor/
+
+# Builds
+build/
+dist/
+
+# Volumenes locales de datos
+postgres_data/
