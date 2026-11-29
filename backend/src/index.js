@@ -14,4 +14,14 @@ app.get('/api/health', async (req, res) => {
   }
 });
 
+// PoC: devuelve las obras de la tabla de prueba
+app.get('/api/obras', async (req, res) => {
+  try {
+    const { rows } = await pool.query('SELECT id, titulo, tipo, anio FROM obras ORDER BY titulo');
+    res.json(rows);
+  } catch (err) {
+    res.status(500).json({ error: 'No se pudieron obtener las obras', detalle: err.message });
+  }
+});
+
 app.listen(process.env.PORT || 3000, () => console.log('Backend escuchando en el puerto 3000'));

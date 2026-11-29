@@ -12,6 +12,7 @@ services:
       - "${DB_PORT}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+      - ./database/init:/docker-entrypoint-initdb.d
 
   # Servicio Backend
   backend:
@@ -27,6 +28,20 @@ services:
       DATABASE_URL: postgres://${DB_USER}:${DB_PASSWORD}@database:5432/${DB_NAME}
     depends_on:
       - database
+
+  # Servicio Frontend
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: jinkosho_frontend
+    restart: always
+    ports:
+      - "${FRONTEND_PORT}:5173"
+    environment:
+      API_URL: http://backend:3000
+    depends_on:
+      - backend
 
 volumes:
   postgres_data:

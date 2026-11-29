@@ -19,10 +19,12 @@ Requisitos: Git y Docker Desktop (o Docker Engine con Compose).
    ```bash
    docker compose up -d --build
    ```
-4. Comprobar que los dos contenedores (`jinkosho_db` y `jinkosho_backend`) están en estado `Up`:
+4. Comprobar que los tres contenedores (`jinkosho_db`, `jinkosho_backend` y `jinkosho_frontend`) están en estado `Up`:
    ```bash
    docker compose ps
    ```
-5. Comprobar la conexión entre el backend y la base de datos abriendo http://localhost:3000/api/health en el navegador. Debe responder `"database":"ok"`.
+5. Abrir http://localhost:5173 en el navegador: la página muestra las obras de prueba leídas de la base de datos a través de la API.
+
+Más detalles en [DOCS/ARCHITECTURE.md](DOCS/ARCHITECTURE.md).
 
 Para parar el entorno: `docker compose down` (añade `-v` para borrar también los datos de la base de datos).
